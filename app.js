@@ -55,11 +55,92 @@ function loadBank() {
 const official = 'https://gate2027.iitm.ac.in';
 const archive = 'https://gate2026.iitg.ac.in/QPs-answer-keys.html';
 const external = 'target="_blank" rel="noopener"';
+// Question numbers are from the three 2026 master papers, in CS1, CS2 and DA order.
+const subjectGroups = {
+  CS: [
+    ['Engineering Mathematics', [11,12,13,20,32,46,55,57,58], [11,14,26,27,31,36,62,63,64]],
+    ['Programming and Data Structures', [23,24,27,33,34,39,40,61,62], [12,17,19,30,49,50,60,61]],
+    ['Algorithms', [17,41,47,49,50], [24,25,32,37,38,39]],
+    ['Digital Logic', [21,22,36,37,48], [16,28,34,40,59]],
+    ['Computer Organization and Architecture', [14,15,16,38,59,60], [18,44,52,56,57]],
+    ['Theory of Computation', [25,26,51,52], [13,29,47,48]],
+    ['Compiler Design', [28,42,53], [35,41,45]],
+    ['Operating Systems', [29,35,54,63,64], [23,51,53,54,55]],
+    ['Databases', [30,31,43,65], [15,20,42,46]],
+    ['Computer Networks', [18,19,44,45,56], [21,22,33,43,58,65]],
+  ],
+  DA: [
+    ['Probability and Statistics', [19,20,28,33,34,44,45,53,54,57,62,63,64]],
+    ['Linear Algebra', [21,22,46,52,65]],
+    ['Calculus and Optimization', [27,35]],
+    ['Programming, Data Structures and Algorithms', [15,16,25,31,39,40,49,50,58]],
+    ['Databases and Data Warehousing', [17,18,26,32,41,42,43,51,59,60,61]],
+    ['Machine Learning', [11,12,23,29,36,37,47,55,56]],
+    ['Artificial Intelligence', [13,14,24,30,38,48]],
+  ],
+};
+const aptitude = 'General Aptitude';
+function subjectPool(bank, code, index) {
+  const papers = bank.filter(q => q.year === 2026 && q.code === code);
+  if (index === -1) return papers.filter(q => q.sec === 'GA');
+  const [, ...sets] = subjectGroups[code][index];
+  return papers.filter(q => {
+    const set = q.paper.endsWith('cs2') ? 1 : 0;
+    return sets[set].includes(q.n);
+  });
+}
+function subjectPractice() {
+  shell(`<section class="hero"><div><div class="eyebrow">GATE 2027 preparation</div>
+    <h1>Subject-wise practice</h1><p>Pick a subject and practise with questions from the 2026 GATE papers and their official answer keys.</p></div></section>
+    <h2 class="sectionhead">Build a subject test</h2><div class="cards practice-cards">
+    <article class="card random-card"><div class="fields">
+      <label>Paper<select id="subjectBranch"><option value="CS">Computer Science (CS)</option><option value="DA">Data Science & AI (DA)</option></select></label>
+      <label>Subject<select id="subjectPick"></select></label>
+      <label>Questions<select id="subjectLength"></select></label>
+    </div><button class="btn primary wide" id="subjectStart" disabled>Start subject test</button>
+    <p id="subjectInfo" class="notice" role="status"></p></article></div>`);
+  const branch = $('#subjectBranch'), subject = $('#subjectPick'), length = $('#subjectLength');
+  const start = $('#subjectStart'), info = $('#subjectInfo');
+  let pool = [];
+  async function refresh() {
+    const code = branch.value;
+    const index = Number(subject.value);
+    start.disabled = true;
+    info.textContent = 'Loading questions…';
+    try {
+      const bank = await loadBank();
+      if (!start.isConnected || code !== branch.value || index !== Number(subject.value)) return;
+      pool = subjectPool(bank, code, index);
+      const options = [...new Set([5, 10, pool.length].filter(count => count > 0 && count <= pool.length))];
+      length.replaceChildren(...options.map(count => new Option(
+        `${count} questions · ${count * 3} min${count === pool.length ? ' (all)' : ''}`, count
+      )));
+      start.disabled = !pool.length;
+      info.textContent = pool.length ? `${pool.length} questions available from GATE 2026.` : 'No questions available for this subject.';
+    } catch {
+      if (start.isConnected) info.textContent = 'Could not load questions. Select a subject to retry.';
+    }
+  }
+  function refreshSubjects() {
+    subject.replaceChildren(new Option(aptitude, -1),
+      ...subjectGroups[branch.value].map(([label], index) => new Option(label, index)));
+    refresh();
+  }
+  branch.onchange = refreshSubjects;
+  subject.onchange = refresh;
+  start.onclick = () => {
+    const count = Number(length.value);
+    const questions = shuffle(pool).slice(0, count);
+    begin(`GATE ${branch.value} · ${subject.selectedOptions[0].text}`, questions, count * 3);
+  };
+  refreshSubjects();
+}
 function shell(body) {
   app.innerHTML = `<header class="site-header"><div class="header-inner">
     <button class="brand" data-page="Practice"><span class="logo" aria-hidden="true">G</span><span>GATE Practice Desk</span></button>
     <nav aria-label="Main navigation">
       <button class="navbtn ${page==='Practice'?'current':''}" data-page="Practice">Practice</button>
+      <button class="navbtn ${page==='Subjects'?'current':''}" data-page="Subjects">Subject practice</button>
       <button class="navbtn ${page==='Attempt history'?'current':''}" data-page="Attempt history">Attempt history</button>
       <a class="navbtn" href="${official}/exam_papers_and_syllabus" ${external}>2027 syllabus</a>
     </nav>${themeButton()}</div></header>
@@ -72,6 +153,7 @@ function dashboard(next = 'Practice') {
   session = undefined;
   uploadState = undefined;
   viewToken++;
+  if (page === 'Subjects') return subjectPractice();
   if (page !== 'Practice') {
     shell(`<h1 style="margin-bottom:18px">Attempt history</h1><div class="history">${history.length ? history.map(item => `<article class="card"><div><strong>${esc(item.title)}</strong><p>${new Date(item.at).toLocaleString('en-IN')} · ${item.answered}/${item.count} answered</p></div><strong>${item.max ? `${item.score} / ${item.max}` : 'Responses saved'}</strong></article>`).join('') : '<article class="card"><p>Your submitted mocks will appear here.</p></article>'}</div>`);
     return;
@@ -482,7 +564,7 @@ function finish(expired) {
   <div class="stats"><div class="card"><b>${answered}/${rows.length}</b>Answered</div>${max?`<div class="card"><b>${correct}</b>Correct</div><div class="card"><b>${missed}</b>Incorrect</div>`:''}<div class="card"><b>${rows.length-answered}</b>Unanswered</div></div>
   <div class="row" style="margin:0 0 15px"><button class="btn primary" id="home">Back to practice</button><button class="btn" id="export">Download responses</button></div>
   <section class="card"><h2>Review responses</h2><div class="resultRows">${rows.map(({q,value,label,points},i)=>`<div><strong>Q${i+1}${q.year?` <small>· ${q.year} Q${q.n}</small>`:''}</strong><span>Your answer · ${esc(value || '—')}</span><span>Key · ${esc(q.key || '—')}</span><span>${label}${q.key?` · ${Number(points.toFixed(2))}`:''}</span></div>`).join('')}</div></section></main>`;
-  $('#home').onclick=()=>{s.doc?.destroy();dashboard();};
+  $('#home').onclick=()=>{s.doc?.destroy();dashboard(page === 'Subjects' ? 'Subjects' : 'Practice');};
   $('#export').onclick=()=>{
     const csv=[['Question','Paper','Source question','Type','Response','Key','Status','Marks'],...rows.map(({q,value,label,points},i)=>[i+1,q.paper || '',q.n,q.type || s.answers[i]?.type,value,q.key,label,q.key?points.toFixed(2):''])].map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\n');
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
