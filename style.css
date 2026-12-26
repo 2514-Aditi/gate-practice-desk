@@ -189,3 +189,26 @@ dialog p{margin:10px 0 16px}
 [data-theme=dark] .untouched{background:#2e3b59;color:#e7efff}
 [data-theme=dark] .num.active{outline-color:#b3c8ff}
 [data-theme=dark] .hero-schedule a{color:#fff}
+
+
+    .switch{display:flex;gap:6px;margin-bottom:18px}
+    .switch button{flex:1;max-width:150px;font:700 1rem var(--display)}
+    .switch button[aria-pressed=true]{background:var(--blue);color:white;border-color:transparent}
+    .switch button:nth-child(2)[aria-pressed=true]{background:#096650}
+    .switch button:nth-child(3)[aria-pressed=true]{background:#145898}
+    @media(max-width:640px){.crest{display:none}}
+  
+.palette{grid-template-columns:repeat(auto-fit,minmax(37px,1fr))}
+.palette .num{padding-inline:2px}
+.practice-cards .field{margin:6px 0}
+.practice-cards .btn:last-child{margin-top:auto}
+#summary,#hint{margin-block:8px 16px}
+#summary{font-weight:700;color:var(--ink)}
+#academy{max-width:360px}
+.field:has(#academy){margin-top:16px}
+@media(max-width:480px){
+ .results .fields{grid-template-columns:minmax(0,1fr)}
+ .exam .top{padding:10px}
+ .exam .top .row{gap:6px}
+ .exam .top button{font-size:13px;padding-inline:8px}
+}
