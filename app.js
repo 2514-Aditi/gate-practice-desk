@@ -1,5 +1,6 @@
+import './pdf-support.js';
 import * as pdfjs from './vendor/pdf.mjs';
-pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.mjs', import.meta.url).href;
+pdfjs.GlobalWorkerOptions.workerSrc = new URL('./paper-worker.mjs', import.meta.url).href;
 const app = document.querySelector('#app');
 const modal = document.querySelector('#modal');
 const $ = selector => document.querySelector(selector);
@@ -135,17 +136,105 @@ function subjectPractice() {
   };
   refreshSubjects();
 }
+import {createPaper} from './defence.js';
+const exams=['GATE','CDS','AFCAT'];
+let exam=location.hash.slice(1).toUpperCase();
+if(!exams.includes(exam))exam='GATE';
+let ota=false, selectedPaper=0;
+const cdsPapers='https://cms.upsc.gov.in/active-examinations/combined-defence-services-examination-ii-2026/';
+const afPapers='https://www.careerairforce.gov.in/afcat-model-questions';
+function defence(){
+  const cds=exam==='CDS', drill=page==='Subjects';
+  const subjects=cds?['English','General Knowledge','Elementary Mathematics']:['Verbal Ability in English','General Awareness','Numerical Ability','Reasoning & Military Aptitude'];
+  const available=cds&&ota?subjects.slice(0,2):subjects;
+  const options=available.map((name,i)=>`<option value="${i}">${name}</option>`).join('');
+  const source=cds?cdsPapers:afPapers;
+  const paperName=cds?'CDS II 2026 papers':'IAF model papers & keys';
+  shell(`<section class="hero" style="background:linear-gradient(115deg,${cds?'#103932,#08745c':'#13285e,#1768a6'})">
+    <div><div class="eyebrow">2027 preparation · ${cds?'Combined Defence Services':'Air Force Common Admission Test'}</div>
+    <h1>${exam} ${drill?'subjects':'practice'}</h1>
+    <p>${cds?'Take each written paper separately. OTA requires English and General Knowledge. IMA, INA and AFA also require Elementary Mathematics.':'Take a mixed mock across English, general awareness, numerical ability and reasoning & military aptitude.'}</p></div>
+    <svg viewBox="0 0 200 140" class="crest" aria-hidden="true" width="180" fill="#dcf387">${cds?'<path d="M100 6 159 28V67Q157 103 100 134Q43 103 41 67V28Z" fill="none" stroke="currentColor" stroke-width="5"/><path d="m100 28 9 19 21 3-15 15 4 21-19-10-19 10 4-21-15-15 21-3zM63 81l37 20 37-20v10l-37 21-37-21z"/>':'<path d="M100 6Q109 12 109 52L190 93V104L108 76 106 111 134 128V134L100 127 66 134V128L94 111 92 76 10 104V93L91 52Q91 12 100 6"/>'}</svg>
+    </section>
+    <div class="format-strip"><div><b>${cds?'100 / 120':'100'}</b><span>questions per paper</span></div><div><b>120</b><span>minutes</span></div><div><b>${cds?100:300}</b><span>marks per paper</span></div><div><b>${cds?'−⅓':' +3 / −1'}</b><span>${cds?'of item marks if wrong':'correct / wrong'}</span></div></div>
+    ${cds?`<label class="field">Academy<select id="academy"><option>IMA / INA / AFA</option><option ${ota?'selected':''}>OTA</option></select></label>`:''}
+    <h2 class="sectionhead">${drill?'Choose a subject':'Choose your practice mode'}</h2>
+    <div class="cards practice-cards">
+    <article class="card"><h3>${drill?'Subject drill':'Timed mock'}</h3>
+    <p>Original practice questions with worked answers. ${cds?'This online version simulates a pen-and-paper test.':drill?'Practise one section at a time.':'This practice mix uses 25 questions per subject. Scores are raw.'}</p>
+    ${cds||drill?`<label class="field">${drill?'Subject':'Paper'}<select id="subject">${options}</select></label>`:''}
+    <label class="field">Test length<select id="length"><option value="0">Full paper</option><option value="10">10 questions</option><option value="20">20 questions</option><option value="40">40 questions</option></select></label>
+    <p id="summary"></p><button class="btn primary" id="start">Start ${exam} ${drill?'drill':'mock'}</button></article>
+    <article class="card"><h3>Use an official paper</h3>
+    <p><a href="${source}" ${external}>${paperName} ↗</a>${cds?'':` · ${['I','II'].map(set=>`<a href="https://careerairforce.gov.in/sites/default/files/Selection%20Process/AFCAT%20Model%20Question%20Paper-${set}.pdf" ${external}>PDF ${set}</a>`).join(' · ')}`} · Download a paper and open it here. Browse pages in order and use the answer palette. Files stay on this device.</p>
+    ${cds?`<label class="field">PDF paper<select id="kind">${options}</select></label>`:''}
+    <label class="field">Question paper<input type="file" id="file" accept="application/pdf,.pdf"></label>
+    <label class="field">Answer key (optional)<input id="letters" placeholder="A B D C …" autocomplete="off"></label>
+    <p id="hint"></p><div role="alert" class="error" id="issue"></div>
+    <button class="btn primary" id="pdfStart">Start PDF test</button></article></div>`);
+  if(cds)$('#academy').onchange=e=>{
+    ota=!!e.target.selectedIndex;
+    if(ota&&selectedPaper===2)selectedPaper=0;
+    dashboard(page);
+  };
+  const size=i=>cds&&i<2?120:100;
+  const marks=i=>cds?100/size(i):3;
+  const info=(i,n)=>({type:'MCQ',clips:[],marks:marks(i),n,paper:exam,sec:subjects[i]||exam});
+  const index=()=>Number($('#subject')?.value??-1);
+  const count=()=>+$('#length').value||size(index());
+  const duration=()=>Math.ceil(120*count()/size(index()));
+  function update(){
+    $('#summary').textContent=count()+' questions · '+duration()+' min · '+Number((count()*marks(index())).toFixed(2))+' marks';
+  }
+  if(drill)$('#length').firstElementChild.remove();
+  if(cds)$('#subject').selectedIndex=$('#kind').selectedIndex=selectedPaper;
+  if($('#subject'))$('#subject').onchange=()=>{if(cds)selectedPaper=index();update()};
+  $('#length').onchange=update;
+  update();
+  $('#start').onclick=()=>{
+    const i=index(), n=count();
+    const rows=i>=0?createPaper(i,n,shuffle).map(q=>({...q,i})):
+      shuffle(subjects.flatMap((_,j)=>createPaper(j,Math.ceil(n/4),shuffle).map(q=>({...q,i:j})))).slice(0,n);
+    begin(exam+' · '+(subjects[i]||'Mixed mock'),rows.map((q,k)=>({...info(q.i,k+1),...q})),duration());
+  };
+  const pdfIndex=()=>Number($('#kind')?.value??-1);
+  const hint=()=>$('#hint').textContent='Enter '+size(pdfIndex())+' letters A–D for the matching set, or leave blank for unscored practice. No worked steps for PDFs.';
+  if(cds)$('#kind').onchange=hint;
+  hint();
+  const start=$('#pdfStart');
+  start.onclick=async()=>{
+    const file=$('#file').files[0], i=pdfIndex(), n=size(i), issue=$('#issue');
+    const key=$('#letters').value.toUpperCase().replace(/[\s,]+/g,'');
+    if(!file)return issue.textContent='Choose a PDF first.';
+    if(key&&(key.length!==n||/[^A-D]/.test(key)))return issue.textContent='Expected '+n+' letters A–D in question order.';
+    start.disabled=true;
+    issue.textContent='Opening PDF…';
+    try{
+      const doc=await pdfDocument(new Uint8Array(await file.arrayBuffer()));
+      if(!start.isConnected)return doc.destroy();
+      begin(exam+' · '+(subjects[i]||'Paper')+' · PDF',Array.from({length:n},(_,k)=>({...info(i,k+1),key:key[k]})),120,doc);
+    }catch{issue.textContent='Could not open this paper. Try an unlocked PDF.';start.disabled=false;}
+  };
+}
+
 function shell(body) {
+  const gate=exam==='GATE';
+  document.title=exam+' Practice Desk | 2027 Prep';
   app.innerHTML = `<header class="site-header"><div class="header-inner">
-    <button class="brand" data-page="Practice"><span class="logo" aria-hidden="true">G</span><span>GATE Practice Desk</span></button>
+    <button class="brand" data-page="Practice"><span class="logo" aria-hidden="true">${exam[0]}</span><span>${exam} Practice Desk</span></button>
     <nav aria-label="Main navigation">
       <button class="navbtn ${page==='Practice'?'current':''}" data-page="Practice">Practice</button>
       <button class="navbtn ${page==='Subjects'?'current':''}" data-page="Subjects">Subject practice</button>
       <button class="navbtn ${page==='Attempt history'?'current':''}" data-page="Attempt history">Attempt history</button>
-      <a class="navbtn" href="${official}/exam_papers_and_syllabus" ${external}>2027 syllabus</a>
+      <a class="navbtn" href="${gate?official+"/exam_papers_and_syllabus":exam==="CDS"?cdsPapers:"https://www.careerairforce.gov.in/afcat-syllabus"}" ${external}>${exam==="CDS"?"UPSC papers":"2027 syllabus"}</a>
     </nav>${themeButton()}</div></header>
-    <main class="content">${body}</main>
-    <footer class="site-footer"><span>Independent GATE practice tool</span><a href="${official}/question_paper_pattern" ${external}>2027 exam pattern</a><a href="${archive}" ${external}>Official 2026 papers and keys</a></footer>`;
+    <main class="content"><div class="switch" role="group" aria-label="Choose exam">${exams.map(e=>`<button class="btn" data-exam="${e}" aria-pressed="${exam===e}">${e}</button>`).join('')}</div>${body}</main>
+    <footer class="site-footer">${gate?`<span>Independent GATE practice tool</span><a href="${official}/question_paper_pattern" ${external}>2027 exam pattern</a><a href="${archive}" ${external}>Official 2026 papers and keys</a>`:`<span>Independent ${exam} practice · Unanswered questions score zero</span><a href="${exam==='CDS'?cdsPapers:afPapers}" ${external}>Official papers</a>`}</footer>`;
+  app.querySelectorAll('[data-exam]').forEach(el=>el.onclick=()=>{
+    exam=el.dataset.exam;
+    window.history.replaceState(null,'','#'+exam);
+    dashboard();
+  });
   app.querySelectorAll('[data-page]').forEach(el => el.onclick = () => dashboard(el.dataset.page));
 }
 function dashboard(next = 'Practice') {
@@ -153,9 +242,10 @@ function dashboard(next = 'Practice') {
   session = undefined;
   uploadState = undefined;
   viewToken++;
+  if(exam!=='GATE' && page!=='Attempt history')return defence();
   if (page === 'Subjects') return subjectPractice();
   if (page !== 'Practice') {
-    shell(`<h1 style="margin-bottom:18px">Attempt history</h1><div class="history">${history.length ? history.map(item => `<article class="card"><div><strong>${esc(item.title)}</strong><p>${new Date(item.at).toLocaleString('en-IN')} · ${item.answered}/${item.count} answered</p></div><strong>${item.max ? `${item.score} / ${item.max}` : 'Responses saved'}</strong></article>`).join('') : '<article class="card"><p>Your submitted mocks will appear here.</p></article>'}</div>`);
+    shell(`<h1 style="margin-bottom:18px">Attempt history</h1><div class="history">${history.filter(item=>(item.exam||'GATE')===exam).length ? history.filter(item=>(item.exam||'GATE')===exam).map(item => `<article class="card"><div><strong>${esc(item.title)}</strong><p>${new Date(item.at).toLocaleString('en-IN')} · ${item.answered}/${item.count} answered</p></div><strong>${item.max ? `${item.score} / ${item.max}` : 'Responses saved'}</strong></article>`).join('') : '<article class="card"><p>Your submitted mocks will appear here.</p></article>'}</div>`);
     return;
   }
   shell(`<section class="hero prep-hero">
@@ -368,14 +458,19 @@ function renderExam() {
   s.draft=s.answers[s.index]?.value || '';
   const type=q.type || s.types[s.index] || 'MCQ';
   const full=!q.clips.length && !!s.doc;
-  app.innerHTML=`<main class="exam"><header class="top"><strong>${esc(s.title)}</strong><div class="row">${themeButton()}<button class="btn" id="calculator">Calculator</button><span class="clock" id="clock" aria-label="Time remaining"></span><button class="btn primary" id="submit">Submit test</button></div></header>
-   <div class="examGrid"><article class="card question"><div class="qbar"><strong>Question ${s.index+1} of ${s.questions.length}</strong><div class="row"><span class="pill">${esc(q.sec || 'Paper')}${q.marks ? ' · '+q.marks+(q.marks===1?' mark':' marks') : ''}</span>${q.type? `<span class="pill">${typeLabels[type]}</span>` : `<label class="sr" for="type">Response type</label><select id="type" style="width:auto">${Object.entries(typeLabels).map(([k,v])=>`<option value="${k}" ${type===k?'selected':''}>${v}</option>`).join('')}</select>`}</div></div>
+  app.innerHTML=`<main class="exam"><header class="top"><strong>${esc(s.title)}</strong><div class="row">${themeButton()}<button class="btn" id="calculator" ${exam==='GATE'?'':'hidden'}>Calculator</button><span class="clock" id="clock" aria-label="Time remaining"></span><button class="btn primary" id="submit">Submit test</button></div></header>
+   <div class="examGrid"><article class="card question"><div class="qbar"><strong>Question ${s.index+1} of ${s.questions.length}</strong><div class="row"><span class="pill">${esc(q.sec || 'Paper')}${q.marks ? ' · '+Number(q.marks.toFixed(3))+(q.marks===1?' mark':' marks') : ''}</span>${q.type? `<span class="pill">${typeLabels[type]}</span>` : `<label class="sr" for="type">Response type</label><select id="type" style="width:auto">${Object.entries(typeLabels).map(([k,v])=>`<option value="${k}" ${type===k?'selected':''}>${v}</option>`).join('')}</select>`}</div></div>
    ${full?`<div class="qbar"><label for="pageNumber">Paper page</label><input id="pageNumber" type="number" min="1" max="${s.doc.numPages}" value="${s.pdfPage}" style="width:75px"><span>of ${s.doc.numPages}</span><button class="btn" id="prevPage">Previous page</button><button class="btn" id="nextPage">Next page</button></div>`:''}
    <div id="paper" class="paper" aria-label="Original question"><p>Loading question…</p></div><div id="answers" class="answers"></div>
    <div class="actions"><button class="btn" id="prev" ${s.index===0?'disabled':''}>Previous</button><button class="btn" id="clear">Clear response</button><button class="btn" id="mark">${s.marked.has(s.index)?'Remove review mark':'Mark for review & next'}</button><button class="btn primary" id="save">${s.index===s.questions.length-1?'Save response':'Save & next'}</button></div></article>
    <aside class="card"><h2 style="font-size:18px">Question palette</h2><div class="palette" id="palette"></div><div class="legend">${Object.entries(statusNames).map(([k,v])=>`<span><i class="num ${k}"></i>${v}</span>`).join('')}</div>${q.src?`<p class="source"><a href="${q.src}" target="_blank" rel="noopener">Source paper</a> · ${q.year} · ${esc(q.paper.includes('cs')?q.paper.split('-')[1].toUpperCase():q.code)} · Q${q.n}</p>`:''}</aside></div></main>`;
   function renderPaper(){
     const paper=$('#paper');
+    if(q.prompt){
+      paper.textContent=q.prompt;
+      paper.style.cssText="padding:24px;font-size:1.15rem;line-height:1.65;font-weight:700";
+      return;
+    }
     const clips=full?[[s.pdfPage,0,null,0,null]]:q.clips;
     showClips(paper,s.doc || q.pdf,clips);
   }
@@ -445,9 +540,11 @@ async function showClips(container,source,clips) {
 function renderAnswers(type) {
   const box=$('#answers');
   const s=session;
+  const choices=s.questions[s.index].choices;
+  if(choices)box.style.cssText="display:grid;gap:10px";
   box.innerHTML=type==='NAT'? `<label for="nat">Numerical answer</label><input style="max-width:220px" id="nat" inputmode="decimal" value="${esc(s.draft)}" placeholder="Enter a number"><small id="answerError" class="error" role="status"></small>` :
     `<strong>Select ${type==='MSQ'?'all that apply':'one option'}</strong>`+
-    [...'ABCD'].map(c=>`<label class="option"><input type="${type==='MSQ'?'checkbox':'radio'}" name="option" value="${c}" ${s.draft.includes(c)?'checked':''}>${c}</label>`).join('');
+    [...'ABCD'].map(c=>`<label class="option"><input type="${type==='MSQ'?'checkbox':'radio'}" name="option" value="${c}" ${s.draft.includes(c)?'checked':''}>${c}${choices?' · '+esc(choices['ABCD'.indexOf(c)]):''}</label>`).join('');
   box.oninput=()=>{
     s.draft=type==='NAT'?$('#nat').value.trim():[...box.querySelectorAll('input:checked')].map(el=>el.value).join('');
     if($('#answerError')) $('#answerError').textContent='';
@@ -1208,6 +1305,7 @@ const workedSolutions = {
 };
 
 function workedSolution(q) {
+  if(q.steps)return '<ol>'+q.steps.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol><p><b>'+q.key+' · '+esc(q.choices['ABCD'.indexOf(q.key)])+'</b></p>';
   if (q.key === 'MTA') {
     return '<p>GATE awarded full marks for this question to every candidate, regardless of their response.</p>';
   }
@@ -1249,7 +1347,9 @@ function mountReview(s, rows) {
       ${manualPage ? `<label class="field">Paper page <select id="reviewPage">${Array.from({length:s.doc.numPages},(_,i)=>`<option value="${i+1}">${i+1}</option>`).join('')}</select></label>` : ''}
       <div class="paper" id="reviewPaper" aria-label="Original question paper"></div>`;
     const paperView = $('#reviewPaper');
-    if (manualPage) {
+    if(q.prompt){
+      paperView.innerHTML='<p>'+esc(q.prompt)+'</p><ol type="A">'+q.choices.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol>';
+    }else if (manualPage) {
       const pagePicker = $('#reviewPage');
       pagePicker.value = String(s.pdfPage);
       const renderPage = () => {
@@ -1285,12 +1385,12 @@ function finish(expired) {
     }
     return {q,value,label,points};
   });
-  const max=rows.reduce((n,r)=>n+(r.q.key?r.q.marks:0),0);
+  const max=Number(rows.reduce((n,r)=>n+(r.q.key?r.q.marks:0),0).toFixed(2));
   const score=Number(rows.reduce((n,r)=>n+r.points,0).toFixed(2));
   const answered=s.answers.filter(Boolean).length;
   const correct=rows.filter(r=>r.label==='Correct').length;
   const missed=rows.filter(r=>r.label==='Incorrect').length;
-  history.unshift({title:s.title,at:Date.now(),score,max,answered,count:rows.length});
+  history.unshift({exam,title:s.title,at:Date.now(),score,max,answered,count:rows.length});
   try {localStorage.setItem(storeKey,JSON.stringify(history.slice(0,50)));}catch {}
   app.innerHTML=`<main class="results"><div class="result-tools">${themeButton()}</div><section class="hero"><div><div class="eyebrow">${expired?'Time expired':'Test submitted'}</div><h1>${max?`${score} / ${max} marks`:'Responses saved'}</h1><p>${esc(s.title)}${max && rows.some(r=>!r.q.key)?' · Score covers questions matched to the key.':''}</p></div></section>
   <div class="stats"><div class="card"><b>${answered}/${rows.length}</b>Answered</div>${max?`<div class="card"><b>${correct}</b>Correct</div><div class="card"><b>${missed}</b>Incorrect</div>`:''}<div class="card"><b>${rows.length-answered}</b>Unanswered</div></div>
@@ -1305,7 +1405,7 @@ function finish(expired) {
   $('#export').onclick=()=>{
     const csv=[['Question','Paper','Source question','Type','Response','Key','Status','Marks'],...rows.map(({q,value,label,points},i)=>[i+1,q.paper || '',q.n,q.type || s.answers[i]?.type,value,q.key,label,q.key?points.toFixed(2):''])].map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\n');
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
-    const a=document.createElement('a');a.href=url;a.download='gate-mock-responses.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    const a=document.createElement('a');a.href=url;a.download=exam.toLowerCase()+'-mock-responses.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
 }
 window.addEventListener('beforeunload',e=>{
